@@ -565,23 +565,31 @@ function values() {
     message: msgEl.value.trim().slice(0, 120)
   };
 }
-/* ---------- 紧凑链接编码：打包成单个 base64url 参数 d= ---------- */
-function utf8Bytes(s) { return new TextEncoder().encode(s); }
+/* ---------- 紧凑链接编码：v1 位置串 + UTF-16LE + base64url ---------- */
+function utf16leBytes(s) {
+  const out = [];
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); out.push(c & 255, c >> 8); }
+  return out;
+}
 function bytesToB64url(bytes) {
   let bin = "";
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-function bundleConfig(v) {
-  const o = {};
-  if (v.name) o.n = v.name;
-  if (v.bday) o.b = v.bday;
-  if (v.level) o.l = v.level;
-  if (v.grade) o.g = v.grade;
-  if (v.teacher && v.teacher !== DEFAULT_TEACHER) o.t = v.teacher;
-  if (v.message && v.message !== DEFAULT_MSG) o.m = v.message;
-  return bytesToB64url(utf8Bytes(JSON.stringify(o)));
+function escField(s) { return String(s == null ? "" : s).replace(/\|/g, "/"); }
+function compactConfig(v) {
+  const arr = [
+    escField(v.name),
+    escField(v.bday),
+    v.level ? String(v.level) : "",
+    escField(v.grade),
+    escField(v.teacher && v.teacher !== DEFAULT_TEACHER ? v.teacher : ""),
+    escField(v.message && v.message !== DEFAULT_MSG ? v.message : "")
+  ];
+  while (arr.length && arr[arr.length - 1] === "") arr.pop();
+  return bytesToB64url(utf16leBytes(arr.join("|")));
 }
+function bundleConfig(v) { return "v1." + compactConfig(v); }
 
 function buildURL(v) {
   if (!v.name) return "";

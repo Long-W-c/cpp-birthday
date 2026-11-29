@@ -1297,8 +1297,7 @@ function b64urlToBytes(s) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes;
 }
-function decodeBundle(s) {
-  if (!s) return null;
+function decodeLegacyJson(s) {
   try {
     const obj = JSON.parse(new TextDecoder().decode(b64urlToBytes(s)));
     return obj && typeof obj === "object" ? obj : null;
@@ -1306,7 +1305,31 @@ function decodeBundle(s) {
     return null;
   }
 }
+function utf16leDecode(bytes) {
+  let out = "";
+  for (let i = 0; i + 1 < bytes.length; i += 2) out += String.fromCharCode(bytes[i] | (bytes[i + 1] << 8));
+  return out;
+}
+function decodeCompact(s) {
+  try {
+    const arr = utf16leDecode(b64urlToBytes(s)).split("|");
+    return { n: arr[0] || "", b: arr[1] || "", l: arr[2] || "", g: arr[3] || "", t: arr[4] || "", m: arr[5] || "" };
+  } catch (e) {
+    return null;
+  }
+}
+function decodeBundle(s) {
+  if (!s) return null;
+  if (String(s).startsWith("v1.")) return decodeCompact(s.slice(3));
+  return decodeLegacyJson(s);
+}
 function utf8Bytes(s) { return new TextEncoder().encode(s); }
+function utf16leBytes(s) {
+  const out = [];
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); out.push(c & 255, c >> 8); }
+  return out;
+}
+function escField(s) { return String(s == null ? "" : s).replace(/\|/g, "/"); }
 function bytesToB64url(bytes) {
   let bin = "";
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
@@ -1751,16 +1774,18 @@ function applyState() {
 }
 
 function buildShareURL() {
-  const o = {};
-  if (state.name) o.n = state.name;
-  if (state.bday) o.b = state.bday;
-  o.l = state.level;
-  o.g = state.grade;
-  if (state.teacher !== CONFIG.teacher) o.t = state.teacher;
-  if (state.message !== CONFIG.message) o.m = state.message;
+  const arr = [
+    escField(state.name),
+    escField(state.bday),
+    state.level ? String(state.level) : "",
+    escField(state.grade),
+    escField(state.teacher !== CONFIG.teacher ? state.teacher : ""),
+    escField(state.message !== CONFIG.message ? state.message : "")
+  ];
+  while (arr.length && arr[arr.length - 1] === "") arr.pop();
   const u = new URL(location.href);
   u.search = "";
-  u.searchParams.set("d", bytesToB64url(utf8Bytes(JSON.stringify(o))));
+  u.searchParams.set("d", "v1." + bytesToB64url(utf16leBytes(arr.join("|"))));
   u.hash = "";
   return u.href;
 }
